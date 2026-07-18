@@ -388,6 +388,7 @@ static void sdhci_send_command(SDHCIState *s)
         (s->cmdreg & SDHC_CMD_DATA_PRESENT)) {
         s->data_count = 0;
         sdhci_data_transfer(s);
+    } else {
     }
 }
 
@@ -442,6 +443,7 @@ static void sdhci_read_block_from_card(SDHCIState *s)
         s->hostctl2 |= R_SDHC_HOSTCTL2_SAMPLING_CLKSEL_MASK;
         s->prnsts &= ~(SDHC_DAT_LINE_ACTIVE | SDHC_DOING_READ |
                        SDHC_DATA_INHIBIT);
+        s->norintsts |= SDHC_NIS_TRSCMP | SDHC_NIS_RBUFRDY;
         goto read_done;
     }
 
@@ -945,6 +947,18 @@ static void sdhci_data_transfer(void *opaque)
 {
     SDHCIState *s = (SDHCIState *)opaque;
 
+    /* Auto-complete tuning regardless of DMA/PIO mode */
+    if (FIELD_EX32(s->hostctl2, SDHC_HOSTCTL2, EXECUTE_TUNING)) {
+        s->hostctl2 &= ~R_SDHC_HOSTCTL2_EXECUTE_TUNING_MASK;
+        s->hostctl2 |= R_SDHC_HOSTCTL2_SAMPLING_CLKSEL_MASK;
+        s->prnsts &= ~(SDHC_DAT_LINE_ACTIVE | SDHC_DOING_READ |
+                       SDHC_DATA_INHIBIT);
+        /* Signal transfer complete so the driver doesn't hang waiting */
+        s->norintsts |= SDHC_NIS_TRSCMP | SDHC_NIS_RBUFRDY;
+        sdhci_update_irq(s);
+        return;
+    }
+
     if (s->trnmod & SDHC_TRNS_DMA) {
         switch (SDHC_DMA_TYPE(s->hostctl1)) {
         case SDHC_CTRL_SDMA:
@@ -1348,7 +1362,17 @@ sdhci_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
     case SDHC_ACMD12ERRSTS:
         MASKED_WRITE(s->acmd12errsts, mask, value & UINT16_MAX);
         if (s->uhs_mode >= UHS_I) {
-            MASKED_WRITE(s->hostctl2, mask >> 16, value >> 16);
+            /*
+             * HOST_CONTROL2 (0x3E) shares a 32-bit word with ACMD12ERRSTS (0x3C).
+             * For 16-bit writes to 0x3E, the value is in bits 0-15 and must go
+             * directly to hostctl2 without right-shifting.
+             */
+            if (size == 2 && (offset & 0x3) == 0x2) {
+                /* 16-bit write to upper half: directly to hostctl2 */
+                MASKED_WRITE(s->hostctl2, 0xFFFF, value & 0xFFFF);
+            } else {
+                MASKED_WRITE(s->hostctl2, mask >> 16, value >> 16);
+            }
 
             if (FIELD_EX32(s->hostctl2, SDHC_HOSTCTL2, V18_ENA)) {
                 sdbus_set_voltage(&s->sdbus, SD_VOLTAGE_1_8V);

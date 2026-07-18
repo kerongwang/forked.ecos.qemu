@@ -534,7 +534,9 @@ static void emmc_set_ext_csd(SDState *sd, uint64_t size)
     sd->ext_csd[207] = 0x46; /* Min read perf for 4bit@52Mhz */
     sd->ext_csd[206] = 0x46; /* Min write perf for 4bit@26Mhz */
     sd->ext_csd[205] = 0x46; /* Min read perf for 4bit@26Mhz */
-    sd->ext_csd[EXT_CSD_CARD_TYPE] = 0b11;
+    sd->ext_csd[EXT_CSD_CARD_TYPE] = 0b11110011;
+    /* bit0: 26MHz, bit1: 52MHz, bit6: HS400_1.8V, bit7: HS400_1.2V */
+    /* bits 2-5: DDR52, HS200_1.8V, HS200_1.2V also supported */
     sd->ext_csd[EXT_CSD_STRUCTURE] = 2;
     sd->ext_csd[EXT_CSD_REV] = 5;
     sd->ext_csd[EXT_CSD_RPMB_MULT] = sd->rpmb_part_size / (128 * KiB);
@@ -2996,7 +2998,7 @@ static const SDProto sd_proto_emmc = {
         [15] = {0,  sd_ac,   "GO_INACTIVE_STATE", sd_cmd_GO_INACTIVE_STATE},
         [16] = {2,  sd_ac,   "SET_BLOCKLEN", sd_cmd_SET_BLOCKLEN},
         [17] = {2,  sd_adtc, "READ_SINGLE_BLOCK", sd_cmd_READ_SINGLE_BLOCK},
-        [19] = {0,  sd_adtc, "BUSTEST_W", sd_cmd_unimplemented},
+        [19] = {2,  sd_adtc, "SEND_TUNING_BLOCK", sd_cmd_SEND_TUNING_BLOCK},
         [20] = {3,  sd_adtc, "WRITE_DAT_UNTIL_STOP", sd_cmd_unimplemented},
         [23] = {2,  sd_ac,   "SET_BLOCK_COUNT", sd_cmd_SET_BLOCK_COUNT},
         [24] = {4,  sd_adtc, "WRITE_SINGLE_BLOCK", sd_cmd_WRITE_SINGLE_BLOCK},
